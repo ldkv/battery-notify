@@ -119,6 +119,16 @@ pub const LOGITECH_PRO_X3_SUPERSTRIKE: DeviceType = DeviceType {
     driver: |_| Box::new(LogitechHidpp),
 };
 
+/// Logitech PRO X2 SUPERSTRIKE connected via its Lightspeed receiver, same protocol as the X3.
+pub const LOGITECH_PRO_X2_SUPERSTRIKE: DeviceType = DeviceType {
+    name: Cow::Borrowed("Logitech Pro X2 Superstrike"),
+    vid: 0x046D, // Logitech
+    pid: 0xC54D, // Lightspeed receiver
+    // Older receivers expose HID++ long reports on 0xFF00, newer ones (C54F) on 0xFF43
+    filter: Filter { usage_page: Some(0xFF00), usage: Some(0x0002), interface_number: None },
+    driver: |_| Box::new(LogitechHidpp),
+};
+
 /// Battery of a HID++ 2.0 device with the Unified Battery feature, behind a receiver.
 struct LogitechHidpp;
 
@@ -246,6 +256,15 @@ mod tests {
         assert_eq!(written[0][..6], [0x11, 0x01, 0x00, 0x0A, 0x10, 0x04]);
         assert_eq!(written[1][..4], [0x11, 0x01, 0x07, 0x1A]);
         assert!(written.iter().all(|message| message.len() == 20));
+    }
+
+    #[test]
+    fn hidpp_reads_x2_battery() {
+        // Replies captured from a PRO X2 SUPERSTRIKE on receiver C54D: Unified Battery at index 6, 53%
+        let feature = [0x11, 0x01, 0x00, 0x0A, 0x06, 0x00, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let status = [0x11, 0x01, 0x06, 0x1A, 0x35, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let (level, _) = hidpp_battery_level([(0x00, vec![feature.to_vec()]), (0x06, vec![status.to_vec()])]);
+        assert_eq!(level, Some(53));
     }
 
     #[test]
