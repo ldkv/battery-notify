@@ -259,6 +259,15 @@ mod tests {
     }
 
     #[test]
+    fn hidpp_reads_x2_battery() {
+        // Replies captured from a PRO X2 SUPERSTRIKE on receiver C54D: Unified Battery at index 6, 53%
+        let feature = [0x11, 0x01, 0x00, 0x0A, 0x06, 0x00, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let status = [0x11, 0x01, 0x06, 0x1A, 0x35, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let (level, _) = hidpp_battery_level([(0x00, vec![feature.to_vec()]), (0x06, vec![status.to_vec()])]);
+        assert_eq!(level, Some(53));
+    }
+
+    #[test]
     fn hidpp_skips_unrelated_reports() {
         let notification = vec![0x11, 0x01, 0x07, 0x00, 0x50, 0x04];
         let (level, _) = hidpp_battery_level([
