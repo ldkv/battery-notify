@@ -273,7 +273,7 @@ mod tests {
     fn signed_zip(dir: &Path, name: &str, key: &SigningKey, context: &str) -> PathBuf {
         let mut plain = Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(&mut plain);
-        writer.start_file("battery_notifier_rust-9.0.0.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.start_file(EXE_NAME, zip::write::SimpleFileOptions::default()).unwrap();
         writer.write_all(b"new version").unwrap();
         writer.finish().unwrap();
         plain.set_position(0);
@@ -296,8 +296,7 @@ mod tests {
         // The signature is a prefix that zip readers skip, as the updater does once verified
         let mut archive = zip::ZipArchive::new(File::open(&zip).unwrap()).unwrap();
         let mut content = String::new();
-        io::Read::read_to_string(&mut archive.by_name("battery_notifier_rust-9.0.0.exe").unwrap(), &mut content)
-            .unwrap();
+        io::Read::read_to_string(&mut archive.by_name(EXE_NAME).unwrap(), &mut content).unwrap();
         assert_eq!(content, "new version");
         assert!(verify(&zip, name, &[other.verifying_key()]).is_err());
         assert!(verify(&zip, "battery_notifier_rust-9.0.0-macos.zip", &[key.verifying_key()]).is_err());
@@ -312,8 +311,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(single_exe(dir.path()).is_err());
         fs::write(dir.path().join("README.txt"), "").unwrap();
-        fs::write(dir.path().join("battery_notifier_rust-9.0.0.exe"), "").unwrap();
-        assert_eq!(single_exe(dir.path()).unwrap(), dir.path().join("battery_notifier_rust-9.0.0.exe"));
+        fs::write(dir.path().join(EXE_NAME), "").unwrap();
+        assert_eq!(single_exe(dir.path()).unwrap(), dir.path().join(EXE_NAME));
         fs::write(dir.path().join("other.EXE"), "").unwrap();
         assert!(single_exe(dir.path()).is_err());
     }
@@ -362,7 +361,7 @@ mod tests {
     #[test]
     fn removes_the_previous_version() {
         let dir = tempfile::tempdir().unwrap();
-        let previous = dir.path().join("battery_notifier_rust-0.5.1.exe");
+        let previous = dir.path().join("battery-notifier.exe.old");
         fs::write(&previous, "old version").unwrap();
         remove_previous_version(&previous);
         assert!(!previous.exists());
