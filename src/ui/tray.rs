@@ -59,7 +59,7 @@ fn current(settings: &SharedSettings) -> Settings {
 }
 
 pub fn run(platform: Arc<dyn Platform>) -> ! {
-    // Keep "run at startup" pointing to this executable, e.g. after an update
+    // Keep "run at startup" pointing to this executable, e.g. after the update from a versioned exe name or a move
     if cfg!(not(debug_assertions))
         && platform.is_autostart_enabled()
         && let Err(e) = platform.set_autostart(true)

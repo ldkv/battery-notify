@@ -117,7 +117,7 @@ jobs:
           if-no-files-found: ignore
 
       # Also when the smoke test fails, to download and debug the build
-      # A zip, which releases sign for the app's updater: it contains battery_notifier_rust-<version>.exe
+      # A zip, which releases sign for the app's updater: it contains battery-notifier.exe, the name it is installed under
       - name: Zip executable with version
         if: ${{ !cancelled() }}
         id: zip
@@ -125,9 +125,7 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           $name = "battery_notifier_rust-$version-windows-x64.zip"
-          $exe = "target/$env:CARGO_PROFILE/battery_notifier_rust-$version.exe"
-          Copy-Item "target/$env:CARGO_PROFILE/battery-notifier.exe" $exe
-          Compress-Archive -Path $exe -DestinationPath "target/$env:CARGO_PROFILE/$name"
+          Compress-Archive -Path "target/$env:CARGO_PROFILE/battery-notifier.exe" -DestinationPath "target/$env:CARGO_PROFILE/$name"
           "name=$name" >> $env:GITHUB_OUTPUT
 
       # Not zipped again: the artifact is the zip itself, named after it
