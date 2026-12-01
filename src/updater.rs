@@ -21,7 +21,7 @@ pub const ALL_RELEASES_PAGE: &str = "https://github.com/ldkv/battery-notify/rele
 const PUBLIC_KEY: &[u8; PUBLIC_KEY_LENGTH] = include_bytes!("../updater-key.pub");
 /// Command line flag of the updated app: wait for the previous one to exit instead of quitting.
 pub const AFTER_UPDATE_FLAG: &str = "--after-update";
-/// File name of the installed Windows exe, whatever the name of the exe in the zip.
+/// File name of the Windows exe, in the zip and once installed.
 #[cfg_attr(not(windows), allow(dead_code))]
 const EXE_NAME: &str = "battery-notifier.exe";
 const REMOVE_ATTEMPTS: u32 = 20;
@@ -133,7 +133,7 @@ pub fn install(update: &AvailableUpdate) -> io::Result<std::process::Command> {
 fn replace_app(extracted: &Path) -> io::Result<std::process::Command> {
     let current = std::env::current_exe()?;
     let installed = current.with_file_name(EXE_NAME);
-    let previous = install_exe(&single_exe(extracted)?, &current, &installed)?;
+    let previous = install_exe(&extracted.join(EXE_NAME), &current, &installed)?;
     let mut command = std::process::Command::new(&installed);
     command.arg(AFTER_UPDATE_FLAG).arg(&previous);
     Ok(command)
@@ -157,23 +157,8 @@ fn install_exe(new_exe: &Path, current: &Path, installed: &Path) -> io::Result<P
     Ok(previous)
 }
 
-/// The one `.exe` the Windows zip contains, whatever its name.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn single_exe(dir: &Path) -> io::Result<PathBuf> {
-    let mut exes = fs::read_dir(dir)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("exe")));
-    match (exes.next(), exes.next()) {
-        (Some(exe), None) => Ok(exe),
-        _ => Err(io::Error::new(io::ErrorKind::InvalidData, "the update must contain exactly one executable")),
-    }
-}
-
 /// Delete the previous version's exe, passed after `--after-update` on Windows. It may still be exiting.
 pub fn remove_previous_version(previous: &Path) {
-    if std::env::current_exe().is_ok_and(|exe| exe == previous) {
-        return;
-    }
     for attempt in 0..REMOVE_ATTEMPTS {
         if attempt > 0 {
             thread::sleep(REMOVE_RETRY_DELAY);
@@ -304,17 +289,6 @@ mod tests {
         let unsigned = dir.path().join("unsigned.zip");
         fs::write(&unsigned, b"PK\x05\x06").unwrap();
         assert!(verify(&unsigned, name, &[key.verifying_key()]).is_err());
-    }
-
-    #[test]
-    fn single_exe_of_the_update() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(single_exe(dir.path()).is_err());
-        fs::write(dir.path().join("README.txt"), "").unwrap();
-        fs::write(dir.path().join(EXE_NAME), "").unwrap();
-        assert_eq!(single_exe(dir.path()).unwrap(), dir.path().join(EXE_NAME));
-        fs::write(dir.path().join("other.EXE"), "").unwrap();
-        assert!(single_exe(dir.path()).is_err());
     }
 
     fn exe_dir() -> (tempfile::TempDir, PathBuf) {
