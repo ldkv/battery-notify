@@ -119,6 +119,16 @@ pub const LOGITECH_PRO_X3_SUPERSTRIKE: DeviceType = DeviceType {
     driver: |_| Box::new(LogitechHidpp),
 };
 
+/// Logitech PRO X2 SUPERSTRIKE connected via its Lightspeed receiver, same protocol as the X3.
+pub const LOGITECH_PRO_X2_SUPERSTRIKE: DeviceType = DeviceType {
+    name: Cow::Borrowed("Logitech Pro X2 Superstrike"),
+    vid: 0x046D, // Logitech
+    pid: 0xC54D, // Lightspeed receiver
+    // Older receivers expose HID++ long reports on 0xFF00, newer ones (C54F) on 0xFF43
+    filter: Filter { usage_page: Some(0xFF00), usage: Some(0x0002), interface_number: None },
+    driver: |_| Box::new(LogitechHidpp),
+};
+
 /// Battery of a HID++ 2.0 device with the Unified Battery feature, behind a receiver.
 struct LogitechHidpp;
 
