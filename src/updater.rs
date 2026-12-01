@@ -21,6 +21,9 @@ pub const ALL_RELEASES_PAGE: &str = "https://github.com/ldkv/battery-notify/rele
 const PUBLIC_KEY: &[u8; PUBLIC_KEY_LENGTH] = include_bytes!("../updater-key.pub");
 /// Command line flag of the updated app: wait for the previous one to exit instead of quitting.
 pub const AFTER_UPDATE_FLAG: &str = "--after-update";
+/// File name of the installed Windows exe, whatever the name of the exe in the zip.
+#[cfg_attr(not(windows), allow(dead_code))]
+const EXE_NAME: &str = "battery-notifier.exe";
 const REMOVE_ATTEMPTS: u32 = 20;
 const REMOVE_RETRY_DELAY: Duration = Duration::from_millis(250);
 
@@ -124,17 +127,34 @@ pub fn install(update: &AvailableUpdate) -> io::Result<std::process::Command> {
     Ok(command)
 }
 
-/// Put the new exe next to the running one under its own, versioned name: a running exe can be neither
-/// overwritten nor deleted, so the new version deletes this one once it has exited.
+/// Install the new exe as `battery-notifier.exe` next to the running one: the path stays the same across
+/// updates, for shortcuts and the tray icon settings Windows keeps per path.
 #[cfg(windows)]
 fn replace_app(extracted: &Path) -> io::Result<std::process::Command> {
-    let new_exe = single_exe(extracted)?;
     let current = std::env::current_exe()?;
-    let installed = current.with_file_name(new_exe.file_name().unwrap_or_default());
-    fs::copy(&new_exe, &installed)?;
+    let installed = current.with_file_name(EXE_NAME);
+    let previous = install_exe(&single_exe(extracted)?, &current, &installed)?;
     let mut command = std::process::Command::new(&installed);
-    command.arg(AFTER_UPDATE_FLAG).arg(&current);
+    command.arg(AFTER_UPDATE_FLAG).arg(&previous);
     Ok(command)
+}
+
+/// Copy `new_exe` to `installed` and return the previous exe, for the new version to delete. A running exe
+/// can be neither overwritten nor deleted but can be renamed: moved aside when it is `installed` itself,
+/// and put back if the copy fails.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn install_exe(new_exe: &Path, current: &Path, installed: &Path) -> io::Result<PathBuf> {
+    if current != installed {
+        fs::copy(new_exe, installed)?;
+        return Ok(current.to_path_buf());
+    }
+    let previous = current.with_extension("exe.old");
+    fs::rename(current, &previous)?;
+    if let Err(e) = fs::copy(new_exe, installed) {
+        let _ = fs::rename(&previous, current);
+        return Err(e);
+    }
+    Ok(previous)
 }
 
 /// The one `.exe` the Windows zip contains, whatever its name.
@@ -296,6 +316,47 @@ mod tests {
         assert_eq!(single_exe(dir.path()).unwrap(), dir.path().join("battery_notifier_rust-9.0.0.exe"));
         fs::write(dir.path().join("other.EXE"), "").unwrap();
         assert!(single_exe(dir.path()).is_err());
+    }
+
+    fn exe_dir() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let new_exe = dir.path().join("extracted.exe");
+        fs::write(&new_exe, "new version").unwrap();
+        (dir, new_exe)
+    }
+
+    #[test]
+    fn install_exe_moves_the_running_exe_aside() {
+        let (dir, new_exe) = exe_dir();
+        let installed = dir.path().join(EXE_NAME);
+        fs::write(&installed, "old version").unwrap();
+
+        let previous = install_exe(&new_exe, &installed, &installed).unwrap();
+        assert_eq!(previous, dir.path().join("battery-notifier.exe.old"));
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "new version");
+        assert_eq!(fs::read_to_string(&previous).unwrap(), "old version");
+    }
+
+    #[test]
+    fn install_exe_from_a_versioned_exe() {
+        let (dir, new_exe) = exe_dir();
+        let current = dir.path().join("battery_notifier_rust-0.8.0.exe");
+        let installed = dir.path().join(EXE_NAME);
+        fs::write(&current, "old version").unwrap();
+
+        assert_eq!(install_exe(&new_exe, &current, &installed).unwrap(), current);
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "new version");
+    }
+
+    #[test]
+    fn install_exe_puts_the_running_exe_back_when_the_copy_fails() {
+        let (dir, _) = exe_dir();
+        let installed = dir.path().join(EXE_NAME);
+        fs::write(&installed, "old version").unwrap();
+
+        assert!(install_exe(&dir.path().join("missing.exe"), &installed, &installed).is_err());
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "old version");
+        assert!(!dir.path().join("battery-notifier.exe.old").exists());
     }
 
     #[test]

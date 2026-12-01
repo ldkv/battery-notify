@@ -39,7 +39,7 @@ gh attestation verify <file> --repo ldkv/battery-notify
 
 ### Windows
 
-Unzip the file and keep `battery_notifier_rust-<version>.exe` in a folder you can write to, e.g. `%LOCALAPPDATA%\Programs\BatteryNotifier`: each update puts the new version next to it, under its own name, and deletes the old one. Run at startup follows the new file, but shortcuts to the old one stop working.
+Unzip the file and keep `battery-notifier.exe` in a folder you can write to, e.g. `%LOCALAPPDATA%\Programs\BatteryNotifier`: each update replaces it with the new version under the same name, so shortcuts keep working. Versions up to 0.8.0 were named `battery_notifier_rust-<version>.exe`: their next update installs `battery-notifier.exe` next to it and deletes the old file, and Run at startup follows.
 
 Run the executable. It is not code-signed, so Windows SmartScreen may warn about an unknown publisher: click **More info** → **Run anyway**.
 
