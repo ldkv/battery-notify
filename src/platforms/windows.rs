@@ -32,8 +32,13 @@ impl Platform for WindowsPlatform {
         true
     }
 
-    fn bluetooth_batteries(&self) -> Vec<(String, u8)> {
-        super::windows_bluetooth::bluetooth_batteries()
+    fn os_batteries(&self) -> Vec<(String, u8)> {
+        let mut batteries = super::windows_bluetooth::bluetooth_batteries();
+        let names: Vec<_> = batteries.iter().map(|(name, _)| name.clone()).collect();
+        let controllers = super::windows_xinput::controller_batteries(&super::windows_xinput::read_slots(), &names);
+        tracing::info!("Xbox controller battery levels: {controllers:?}");
+        batteries.extend(controllers);
+        batteries
     }
 
     fn is_autostart_enabled(&self) -> bool {

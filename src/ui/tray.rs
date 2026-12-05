@@ -250,10 +250,10 @@ fn device_loop(
     wake: &Receiver<()>,
     proxy: &EventLoopProxy<UserEvent>,
 ) {
-    let bluetooth_platform = platform.clone();
+    let os_platform = platform.clone();
     let providers: Vec<Box<dyn BatteryProvider>> = vec![
         Box::new(HidProvider::new(extra_devices_file())),
-        Box::new(OsProvider::new(move || bluetooth_platform.bluetooth_batteries())),
+        Box::new(OsProvider::new(move || os_platform.os_batteries())),
     ];
     let mut poller = Poller::new(providers);
     let theme_platform = platform.clone();

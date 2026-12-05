@@ -83,6 +83,7 @@ The dialog can also be opened from a terminal with `battery-notifier settings`.
 - Logitech Pro X3 Superstrike via its Lightspeed receiver, tested on Windows
 - Logitech Pro X2 Superstrike via its Lightspeed receiver, tested on Windows
 - Bluetooth devices with battery level on Windows
+- Xbox controllers via the Xbox Wireless Adapter on Windows, e.g. the Xbox Series X|S controller: Windows only reports four steps, shown as 5, 20, 60 and 100%
 
 ### Trying another model
 
