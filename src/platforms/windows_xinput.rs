@@ -28,6 +28,7 @@ pub fn controller_batteries(slots: &[(u8, u8)], bluetooth_names: &[String]) -> V
 
 /// Battery type and level of each of the 4 XInput slots, BATTERY_TYPE_DISCONNECTED for the empty ones.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 pub fn read_slots() -> Vec<(u8, u8)> {
     use windows::Win32::Foundation::ERROR_SUCCESS;
     use windows::Win32::UI::Input::XboxController::{
@@ -39,11 +40,14 @@ pub fn read_slots() -> Vec<(u8, u8)> {
         .map(|user| {
             let mut state = XINPUT_STATE::default();
             // SAFETY: valid pointers to structures of the expected types, user index within XUSER_MAX_COUNT
-            if unsafe { XInputGetState(user, &mut state) } != ERROR_SUCCESS.0 {
+            if unsafe { XInputGetState(user, std::ptr::from_mut(&mut state)) } != ERROR_SUCCESS.0 {
                 return (BATTERY_TYPE_DISCONNECTED, 0);
             }
             let mut battery = XINPUT_BATTERY_INFORMATION::default();
-            if unsafe { XInputGetBatteryInformation(user, BATTERY_DEVTYPE_GAMEPAD, &mut battery) } != ERROR_SUCCESS.0 {
+            // SAFETY: as above
+            if unsafe { XInputGetBatteryInformation(user, BATTERY_DEVTYPE_GAMEPAD, std::ptr::from_mut(&mut battery)) }
+                != ERROR_SUCCESS.0
+            {
                 return (BATTERY_TYPE_DISCONNECTED, 0);
             }
             (battery.BatteryType.0, battery.BatteryLevel.0)
