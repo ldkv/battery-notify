@@ -2,6 +2,7 @@
 //! each OS overrides what it supports.
 
 pub mod windows_bluetooth;
+pub mod windows_xinput;
 
 #[cfg(windows)]
 pub mod windows;
@@ -24,7 +25,7 @@ pub trait Platform: Send + Sync {
     }
 
     /// Name and battery level of the connected devices whose level the OS knows.
-    fn bluetooth_batteries(&self) -> Vec<(String, u8)> {
+    fn os_batteries(&self) -> Vec<(String, u8)> {
         Vec::new()
     }
 
