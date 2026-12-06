@@ -59,7 +59,7 @@ mod winrt {
     use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
     use windows::Foundation::IPropertyValue;
     use windows::Win32::Foundation::ERROR_TIMEOUT;
-    use windows::core::{Error, HRESULT, HSTRING, Interface, Result};
+    use windows::core::{Error, HSTRING, Interface, Result};
 
     use super::{BATTERY_KEY, BLUETOOTH_DEVICES, CONNECTED_KEY, connected_device_names, match_batteries};
 
@@ -93,7 +93,7 @@ mod winrt {
         let Ok(devices) = receiver.recv_timeout(QUERY_TIMEOUT) else {
             let _ = query.Cancel();
             let message = format!("Device query timed out after {}s", QUERY_TIMEOUT.as_secs());
-            return Err(Error::new(HRESULT::from_win32(ERROR_TIMEOUT.0), message));
+            return Err(Error::new(ERROR_TIMEOUT.to_hresult(), message));
         };
         let devices = devices?;
         let key = HSTRING::from(key);
@@ -105,7 +105,7 @@ mod winrt {
                 continue;
             };
             if let Ok(value) = unbox(&value) {
-                found.push((device.Name()?.to_string(), value));
+                found.push((device.Name()?.to_string_lossy(), value));
             }
         }
         Ok(found)
