@@ -1,6 +1,6 @@
 [package]
 name = "battery-notifier"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 description = "Tray app showing the battery level of wireless HID and Bluetooth devices, with low battery notifications"
 license = "MIT"
