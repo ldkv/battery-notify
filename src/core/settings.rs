@@ -32,7 +32,7 @@ pub struct Field {
     pub kind: FieldKind,
 }
 
-pub const FIELDS: [Field; 6] = [
+pub const FIELDS: [Field; 7] = [
     Field {
         name: "check_interval_minutes",
         label: "Check interval (minutes)",
@@ -63,6 +63,12 @@ pub const FIELDS: [Field; 6] = [
         help: "Unchecked devices are ignored",
         kind: FieldKind::Checklist,
     },
+    Field {
+        name: "show_percentage",
+        label: "Show the battery percentage in the tray icon",
+        help: "",
+        kind: FieldKind::Checkbox,
+    },
     Field { name: "check_for_updates", label: "Automatically check for updates", help: "", kind: FieldKind::Checkbox },
 ];
 
@@ -76,6 +82,7 @@ pub struct Settings {
     pub critical_threshold: i64,
     pub renotify_minutes: i64,
     pub disabled_devices: BTreeSet<String>,
+    pub show_percentage: bool,
     pub check_for_updates: bool,
 }
 
@@ -87,6 +94,7 @@ impl Default for Settings {
             critical_threshold: 10,
             renotify_minutes: 60,
             disabled_devices: BTreeSet::new(),
+            show_percentage: false,
             check_for_updates: true,
         }
     }
@@ -117,6 +125,7 @@ impl Settings {
     /// Value of a `FieldKind::Checkbox` field.
     pub fn flag(&self, name: &str) -> Option<bool> {
         match name {
+            "show_percentage" => Some(self.show_percentage),
             "check_for_updates" => Some(self.check_for_updates),
             _ => None,
         }
@@ -124,6 +133,7 @@ impl Settings {
 
     pub fn set_flag(&mut self, name: &str, value: bool) {
         match name {
+            "show_percentage" => self.show_percentage = value,
             "check_for_updates" => self.check_for_updates = value,
             _ => panic!("Not a checkbox setting: {name}"),
         }
@@ -245,6 +255,7 @@ mod tests {
             check_interval_minutes: 5,
             low_threshold: 30,
             disabled_devices: ["Mouse".to_string(), "Headset".to_string()].into(),
+            show_percentage: true,
             check_for_updates: false,
             ..Settings::default()
         };

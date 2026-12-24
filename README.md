@@ -4,7 +4,7 @@
 
 A tray app for Windows and macOS that watches the battery of your wireless devices: mice, keyboards, headsets and controllers over their USB receiver, and Bluetooth devices on Windows.
 
-- The tray icon shows the lowest battery level, following the taskbar theme, amber when low and red when critical.
+- The tray icon shows the lowest battery level, following the taskbar theme, amber when low and red when critical. It can show the percentage as a number instead (in the settings).
 - Hover the icon or right-click it to see the level of each device. Left-click it to check right away.
 - A notification shows when a device runs low, then when it becomes critical, and repeats while it stays low (configurable).
 
