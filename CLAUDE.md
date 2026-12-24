@@ -18,7 +18,7 @@ Windows and macOS tray app showing the battery level of HID and Bluetooth device
 
 The app icon (Windows executable, macOS app, settings dialog, notifications) comes from `assets/app-icon.svg`. After editing it, regenerate the committed `.png`, `.ico` and `.icns` beside it: `uvx --from cairosvg --with pillow python scripts/render_app_icon.py`.
 
-The tray icon is separate: a live battery glyph.
+The tray icon is separate: a live battery glyph, or the level as a number drawn on a 16 x 16 grid (`show_percentage`).
 
 Glyphs come from Segoe Fluent Icons / Segoe MDL2 Assets: `Battery0`–`Battery9` are U+E850–U+E859, but `Battery10` is U+E83F (U+E85A is a charging glyph).
 

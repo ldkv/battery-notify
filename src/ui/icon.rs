@@ -1,5 +1,6 @@
 //! Tray icon: a battery glyph that follows the taskbar theme, amber when low and red when critical.
 //! Uses the battery glyphs of the Windows icon font, or draws a battery where the font is missing.
+//! Shows the level as a number instead when `show_percentage` is on.
 
 use std::path::PathBuf;
 
@@ -19,6 +20,50 @@ const ON_LIGHT_COLOR: Rgb = Rgb(0x1c, 0x1c, 0x1c);
 // Segoe Fluent Icons / Segoe MDL2 Assets: Battery0 to Battery9, Battery10 is out of sequence
 const BATTERY_10_GLYPH: char = '\u{e83f}';
 const UNKNOWN_GLYPH: char = '\u{e996}';
+
+// Number icon, in cells of a 16 x 16 grid
+const GRID: u32 = 16;
+const CELL: u32 = SIZE / GRID;
+const DIGIT_WIDTH: u32 = 6;
+const DIGITS_TOP: u32 = 1;
+const BAR_TOP: u32 = 13;
+const BAR_HEIGHT: u32 = 2;
+const BAR_TRACK_ALPHA: u8 = 80;
+/// 6 x 10 cells per digit, one number per row.
+#[rustfmt::skip]
+#[allow(clippy::unreadable_literal)]
+const DIGITS: [[u8; 10]; 10] = [
+    [
+        0b011110, 0b110011, 0b110011, 0b110011, 0b110011, 0b110011, 0b110011, 0b110011, 0b110011, 0b011110,
+    ],
+    [
+        0b001100, 0b011100, 0b111100, 0b001100, 0b001100, 0b001100, 0b001100, 0b001100, 0b001100, 0b111111,
+    ],
+    [
+        0b011110, 0b110011, 0b000011, 0b000011, 0b000110, 0b001100, 0b011000, 0b110000, 0b110000, 0b111111,
+    ],
+    [
+        0b011110, 0b110011, 0b000011, 0b000011, 0b001110, 0b000011, 0b000011, 0b000011, 0b110011, 0b011110,
+    ],
+    [
+        0b000110, 0b001110, 0b011110, 0b010110, 0b110110, 0b110110, 0b111111, 0b000110, 0b000110, 0b000110,
+    ],
+    [
+        0b111111, 0b110000, 0b110000, 0b111110, 0b110011, 0b000011, 0b000011, 0b000011, 0b110011, 0b011110,
+    ],
+    [
+        0b011110, 0b110011, 0b110000, 0b110000, 0b111110, 0b110011, 0b110011, 0b110011, 0b110011, 0b011110,
+    ],
+    [
+        0b111111, 0b000011, 0b000011, 0b000110, 0b000110, 0b001100, 0b001100, 0b011000, 0b011000, 0b011000,
+    ],
+    [
+        0b011110, 0b110011, 0b110011, 0b110011, 0b011110, 0b110011, 0b110011, 0b110011, 0b110011, 0b011110,
+    ],
+    [
+        0b011110, 0b110011, 0b110011, 0b110011, 0b110011, 0b011111, 0b000011, 0b000011, 0b110011, 0b011110,
+    ],
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -70,7 +115,11 @@ struct GlyphIconRenderer {
 
 impl IconRenderer for GlyphIconRenderer {
     fn render(&self, level: Option<u8>, settings: &Settings) -> IconImage {
-        let Rgb(red, green, blue) = icon_color(level, settings, (self.is_dark_background)());
+        let color = icon_color(level, settings, (self.is_dark_background)());
+        if let Some(level) = level.filter(|_| settings.show_percentage) {
+            return number_icon(level, color);
+        }
+        let Rgb(red, green, blue) = color;
         let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
         #[allow(clippy::cast_precision_loss)]
         let (size, scale) = (SIZE as f32, PxScale::from(SIZE as f32));
@@ -104,7 +153,11 @@ struct DrawnIconRenderer {
 
 impl IconRenderer for DrawnIconRenderer {
     fn render(&self, level: Option<u8>, settings: &Settings) -> IconImage {
-        let Rgb(red, green, blue) = icon_color(level, settings, (self.is_dark_background)());
+        let color = icon_color(level, settings, (self.is_dark_background)());
+        if let Some(level) = level.filter(|_| settings.show_percentage) {
+            return number_icon(level, color);
+        }
+        let Rgb(red, green, blue) = color;
         let mut pixmap = Pixmap::new(SIZE, SIZE).expect("non-zero icon size");
         let mut paint = Paint::default();
         paint.set_color(Color::from_rgba8(red, green, blue, 255));
@@ -130,6 +183,42 @@ impl IconRenderer for DrawnIconRenderer {
         }
         IconImage { rgba: pixmap.pixels().iter().flat_map(|pixel| straight_rgba(*pixel)).collect() }
     }
+}
+
+/// The level as a number above a bar filled up to it, drawn on a 16 x 16 grid, the usual size of a tray icon.
+fn number_icon(level: u8, Rgb(red, green, blue): Rgb) -> IconImage {
+    let level = u32::from(level.min(100));
+    let mut image = IconImage { rgba: vec![0; (SIZE * SIZE * 4) as usize] };
+    let mut fill = |x: u32, y: u32, width: u32, height: u32, alpha: u8| {
+        for y in y * CELL..(y + height) * CELL {
+            for x in x * CELL..(x + width) * CELL {
+                let pixel = ((y * SIZE + x) * 4) as usize;
+                image.rgba[pixel..pixel + 4].copy_from_slice(&[red, green, blue, alpha]);
+            }
+        }
+    };
+
+    // Left column of each digit
+    let digits = match level {
+        100 => vec![(0, 3), (0, 10)],
+        10.. => vec![(level / 10, 1), (level % 10, 9)],
+        _ => vec![(level, 5)],
+    };
+    if level == 100 {
+        fill(0, DIGITS_TOP, 2, 10, 255); // a narrow 1, for the three digits to fit
+    }
+    for (digit, left) in digits {
+        for (y, row) in (DIGITS_TOP..).zip(DIGITS[digit as usize]) {
+            for x in (0..DIGIT_WIDTH).filter(|x| row >> (DIGIT_WIDTH - 1 - x) & 1 == 1) {
+                fill(left + x, y, 1, 1, 255);
+            }
+        }
+    }
+
+    fill(0, BAR_TOP, GRID, BAR_HEIGHT, BAR_TRACK_ALPHA);
+    // Rounded up, so that only an empty battery has an empty bar
+    fill(0, BAR_TOP, (level * GRID).div_ceil(100), BAR_HEIGHT, 255);
+    image
 }
 
 /// The app icon as straight RGBA pixels, for windows.
@@ -221,6 +310,30 @@ mod tests {
         assert_eq!(empty.rgba.len(), (SIZE * SIZE * 4) as usize);
         assert_eq!(empty.alpha(center, center), 0); // transparent inside an empty battery
         assert_eq!(full.alpha(center, center), 255);
+    }
+
+    #[test]
+    fn number_icon_shows_the_level() {
+        let settings = Settings { show_percentage: true, ..Settings::default() };
+        let renderer = icon_renderer(None, || true);
+        // Alpha of the bar in each of its columns
+        let bar = |level| {
+            let icon = renderer.render(Some(level), &settings);
+            (0..GRID).filter(|x| icon.alpha(x * CELL, BAR_TOP * CELL) == 255).count()
+        };
+        assert_eq!([0, 1, 50, 99, 100].map(bar), [0, 1, 8, 16, 16]);
+
+        let icons: Vec<_> = (0..=100).map(|level| renderer.render(Some(level), &settings).rgba).collect();
+        for (level, icon) in icons.iter().enumerate() {
+            assert!(!icons[..level].contains(icon), "{level} looks like a lower level");
+        }
+    }
+
+    #[test]
+    fn number_icon_needs_a_level() {
+        let settings = Settings { show_percentage: true, ..Settings::default() };
+        let renderer = icon_renderer(None, || true);
+        assert_eq!(renderer.render(None, &settings).rgba, renderer.render(None, &Settings::default()).rgba);
     }
 
     #[test]
