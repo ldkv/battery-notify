@@ -24,11 +24,21 @@ pub fn battery_status(level: Option<u8>, settings: &Settings) -> BatteryStatus {
     }
 }
 
-/// Decide which devices to notify about: when a device drops to the low level,
-/// then again every `renotify_minutes` while it stays low.
+/// How far above the low level a device must charge before a new drop notifies again:
+/// levels can move up and down by a few percent.
+const RECHARGED_MARGIN: i64 = 5;
+
+struct Notified {
+    at: Instant,
+    /// Whether the device was notified as critical since it became low.
+    critical: bool,
+}
+
+/// Decide which devices to notify about: when a device drops to the low level, when it
+/// drops to the critical one, then again every `renotify_minutes` while it stays low.
 #[derive(Default)]
 pub struct Notifier {
-    notified_at: HashMap<String, Instant>,
+    notified: HashMap<String, Notified>,
 }
 
 impl Notifier {
@@ -36,19 +46,26 @@ impl Notifier {
         let renotify = Duration::from_secs(u64::try_from(settings.renotify_minutes).unwrap_or(0) * 60);
         let mut due = Vec::new();
         for reading in readings {
-            if reading.level.is_none() {
+            let Some(level) = reading.level else {
                 continue; // did not answer this time: keep its state
-            }
-            if battery_status(reading.level, settings) == BatteryStatus::Normal {
-                self.notified_at.remove(&reading.name);
+            };
+            let status = battery_status(reading.level, settings);
+            if status == BatteryStatus::Normal {
+                if level >= 100 || i64::from(level) > settings.low_threshold + RECHARGED_MARGIN {
+                    self.notified.remove(&reading.name);
+                }
                 continue;
             }
-            if let Some(notified_at) = self.notified_at.get(&reading.name)
-                && (renotify.is_zero() || now.duration_since(*notified_at) < renotify)
-            {
-                continue;
+            let mut critical = status == BatteryStatus::Critical;
+            if let Some(notified) = self.notified.get(&reading.name) {
+                let newly_critical = critical && !notified.critical;
+                let repeat = !renotify.is_zero() && now.duration_since(notified.at) >= renotify;
+                if !newly_critical && !repeat {
+                    continue;
+                }
+                critical |= notified.critical;
             }
-            self.notified_at.insert(reading.name.clone(), now);
+            self.notified.insert(reading.name.clone(), Notified { at: now, critical });
             due.push(reading.clone());
         }
         due
@@ -109,6 +126,44 @@ mod tests {
 
         assert_eq!(notifier.due(&low, &settings, start), low);
         assert_eq!(notifier.due(&low, &settings, start + 10 * HOUR), []);
+    }
+
+    #[test]
+    fn notify_again_right_away_when_critical() {
+        for renotify_minutes in [0, 60] {
+            let (mut notifier, now) = (Notifier::default(), Instant::now());
+            let settings = Settings { renotify_minutes, ..settings() };
+            let (low, critical) = ([reading("Mouse", Some(11))], [reading("Mouse", Some(10))]);
+
+            assert_eq!(notifier.due(&low, &settings, now), low);
+            assert_eq!(notifier.due(&critical, &settings, now), critical);
+            // Only once, even when the level moves around the critical one
+            assert_eq!(notifier.due(&low, &settings, now), []);
+            assert_eq!(notifier.due(&critical, &settings, now), []);
+        }
+    }
+
+    #[test]
+    fn moving_around_the_low_level_notifies_once() {
+        let (mut notifier, now) = (Notifier::default(), Instant::now());
+        let low = [reading("Mouse", Some(20))];
+
+        assert_eq!(notifier.due(&low, &settings(), now), low);
+        assert_eq!(notifier.due(&[reading("Mouse", Some(25))], &settings(), now), []);
+        assert_eq!(notifier.due(&low, &settings(), now), []);
+        assert_eq!(notifier.due(&[reading("Mouse", Some(26))], &settings(), now), []);
+        assert_eq!(notifier.due(&low, &settings(), now), low);
+    }
+
+    #[test]
+    fn full_battery_resets_even_with_a_high_low_level() {
+        let (mut notifier, now) = (Notifier::default(), Instant::now());
+        let settings = Settings { low_threshold: 99, ..settings() };
+        let low = [reading("Mouse", Some(99))];
+
+        assert_eq!(notifier.due(&low, &settings, now), low);
+        assert_eq!(notifier.due(&[reading("Mouse", Some(100))], &settings, now), []);
+        assert_eq!(notifier.due(&low, &settings, now), low);
     }
 
     #[test]
