@@ -168,7 +168,6 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "battery-notifier"
 version = "0.9.0"
 dependencies = [
- "ab_glyph",
  "block2 0.6.2",
  "dirs",
  "egui",

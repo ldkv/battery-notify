@@ -1,5 +1,5 @@
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::{fs, io};
 
@@ -20,7 +20,6 @@ use crate::ui::icon::APP_ICON_PNG;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "BatteryNotifier";
 const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-const ICON_FONTS: [&str; 2] = ["SegoeIcons.ttf", "segmdl2.ttf"];
 /// Unpackaged apps need this registered to show toast notifications with their own name and icon.
 pub const APP_USER_MODEL_ID: &str = "BatteryNotifier";
 const APP_USER_MODEL_KEY: &str = r"Software\Classes\AppUserModelId\BatteryNotifier";
@@ -93,12 +92,6 @@ impl Platform for WindowsPlatform {
         let [left, top, right, bottom] =
             [area.left, area.top, area.right, area.bottom].map(|value| value as f32 * scale);
         Some([left, top, right - left, bottom - top])
-    }
-
-    fn icon_font(&self) -> Option<PathBuf> {
-        let fonts = PathBuf::from(env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string())).join("Fonts");
-        // Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets on Windows 10
-        ICON_FONTS.iter().map(|name| fonts.join(name)).find(|path| path.exists())
     }
 
     fn register_notifications(&self) {

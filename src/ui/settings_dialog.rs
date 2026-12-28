@@ -21,6 +21,7 @@ const TITLE: &str = "Battery Notifier settings";
 const WIDTH: f32 = 460.0;
 /// Until the window fits its content
 const HEIGHT: f32 = 400.0;
+const TITLE_BAR_HEIGHT: f32 = 32.0;
 const PADDING: i8 = 20;
 const ROW_GAP: f32 = 12.0;
 const NUMBER_WIDTH: f32 = 64.0;
@@ -86,6 +87,12 @@ pub fn error_text(errors: &Errors) -> Option<String> {
         let first = message.next().map(|first| first.to_lowercase().to_string()).unwrap_or_default();
         Some(format!("\u{26a0} {}: {first}{}", field.label, message.as_str()))
     })
+}
+
+/// Where to put the window to center it in the work area, its title bar always in reach.
+fn centered_position([left, top, width, height]: [f32; 4], content_height: f32) -> [f32; 2] {
+    let window_height = content_height + TITLE_BAR_HEIGHT;
+    [left + (width - WIDTH) / 2.0, top + ((height - window_height) / 2.0).max(0.0)]
 }
 
 struct SettingsDialog {
@@ -202,11 +209,14 @@ impl egui_software_backend::App for SettingsDialog {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
 
-        // Fit the window to its content
+        // Fit the window to its content, and center it again: grown downwards, its buttons could be under the taskbar
         let height = content.response.rect.height().ceil();
         if (height - self.height).abs() >= 1.0 {
             self.height = height;
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(WIDTH, height)));
+            if let Some(area) = self.platform.work_area() {
+                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(centered_position(area, height).into()));
+            }
         }
         if !self.ready {
             self.ready = true;
@@ -226,8 +236,8 @@ pub fn run(platform: Arc<dyn Platform>, settings: Settings, close_with_tray: boo
         .with_inner_size([WIDTH, HEIGHT])
         .with_resizable(false)
         .with_maximize_button(false);
-    if let Some([left, top, width, height]) = platform.work_area() {
-        viewport = viewport.with_position([left + (width - WIDTH) / 2.0, top + (height - HEIGHT) / 2.0]);
+    if let Some(area) = platform.work_area() {
+        viewport = viewport.with_position(centered_position(area, HEIGHT));
     }
     if let Some(icon) = app_icon() {
         viewport = viewport.with_icon(icon);
@@ -331,5 +341,13 @@ mod tests {
         let (settings, errors) = form.edited_settings();
         assert!(errors.is_empty());
         assert!(!settings.check_for_updates);
+    }
+
+    #[test]
+    fn window_fits_in_the_work_area() {
+        // 1024 x 768 with a taskbar on the left and one at the top
+        assert_eq!(centered_position([48.0, 40.0, 976.0, 728.0], 600.0), [306.0, 88.0]);
+        // Too tall for the screen: the title bar stays visible
+        assert_eq!(centered_position([0.0, 0.0, 1024.0, 500.0], 600.0), [282.0, 0.0]);
     }
 }
