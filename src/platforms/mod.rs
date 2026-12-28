@@ -12,7 +12,7 @@ pub mod macos;
 
 use std::fs::{File, TryLockError};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::core::paths::state_dir;
@@ -52,11 +52,6 @@ pub trait Platform: Send + Sync {
 
     /// The primary screen without the taskbar, in logical pixels: left, top, width, height.
     fn work_area(&self) -> Option<[f32; 4]> {
-        None
-    }
-
-    /// Font with the Segoe battery glyphs, None to draw the tray icon instead.
-    fn icon_font(&self) -> Option<PathBuf> {
         None
     }
 

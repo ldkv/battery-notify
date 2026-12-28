@@ -17,7 +17,7 @@ use crate::core::poller::Poller;
 use crate::core::providers::{BatteryProvider, BatteryReading, HidProvider, OsProvider};
 use crate::core::settings::Settings;
 use crate::platforms::Platform;
-use crate::ui::icon::{IconImage, SIZE, icon_renderer};
+use crate::ui::icon::{IconImage, SIZE, tray_image};
 use crate::updater::{self, ALL_RELEASES_PAGE, AvailableUpdate, RELEASES_PAGE};
 
 const NO_DEVICE_TEXT: &str = "No device found yet";
@@ -92,9 +92,7 @@ pub fn run(platform: Arc<dyn Platform>) -> ! {
         match event {
             // Create the tray icon once the event loop runs, as tray-icon requires on macOS
             Event::NewEvents(StartCause::Init) => {
-                let theme_platform = platform.clone();
-                let renderer = icon_renderer(platform.icon_font(), move || theme_platform.taskbar_uses_dark_theme());
-                tray = build_tray(renderer.render(None, &current(&settings)));
+                tray = build_tray(tray_image(None, &current(&settings), platform.taskbar_uses_dark_theme()));
                 if let Some(wake_receiver) = wake_receiver.take() {
                     start_background_loops(&platform, &settings, wake_receiver, &proxy);
                 }
@@ -256,13 +254,11 @@ fn device_loop(
         Box::new(OsProvider::new(move || os_platform.os_batteries())),
     ];
     let mut poller = Poller::new(providers);
-    let theme_platform = platform.clone();
-    let renderer = icon_renderer(platform.icon_font(), move || theme_platform.taskbar_uses_dark_theme());
     let mut notifier = Notifier::default();
     loop {
         let settings = current(settings);
         let readings = poller.poll(&settings);
-        let icon = renderer.render(lowest_level(&readings), &settings);
+        let icon = tray_image(lowest_level(&readings), &settings, platform.taskbar_uses_dark_theme());
         if proxy.send_event(UserEvent::Readings(readings.clone(), icon)).is_err() {
             return; // the event loop has exited
         }

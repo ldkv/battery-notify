@@ -1,11 +1,7 @@
-//! Tray icon: a battery glyph that follows the taskbar theme, amber when low and red when critical.
-//! Uses the battery glyphs of the Windows icon font, or draws a battery where the font is missing.
-//! Shows the level as a number instead when `show_percentage` is on.
+//! Tray icon: the lowest battery level as a number, following the taskbar theme, amber when low and red when critical.
+//! An empty battery when no device reports a level.
 
-use std::path::PathBuf;
-
-use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use tiny_skia::Pixmap;
 
 use crate::core::policy::{BatteryStatus, battery_status};
 use crate::core::settings::Settings;
@@ -17,11 +13,7 @@ const LOW_COLOR: Rgb = Rgb(0xff, 0xb9, 0x00); // Windows amber
 const CRITICAL_COLOR: Rgb = Rgb(0xe8, 0x11, 0x23); // Windows red
 const ON_DARK_COLOR: Rgb = Rgb(0xff, 0xff, 0xff);
 const ON_LIGHT_COLOR: Rgb = Rgb(0x1c, 0x1c, 0x1c);
-// Segoe Fluent Icons / Segoe MDL2 Assets: Battery0 to Battery9, Battery10 is out of sequence
-const BATTERY_10_GLYPH: char = '\u{e83f}';
-const UNKNOWN_GLYPH: char = '\u{e996}';
-
-// Number icon, in cells of a 16 x 16 grid
+// The icon is drawn in cells of a 16 x 16 grid, the usual size of a tray icon
 const GRID: u32 = 16;
 const CELL: u32 = SIZE / GRID;
 const DIGIT_WIDTH: u32 = 6;
@@ -74,26 +66,18 @@ pub struct IconImage {
 }
 
 impl IconImage {
+    /// Fill a rectangle of grid cells: left, top, width, height.
+    fn fill(&mut self, [left, top, width, height]: [u32; 4], Rgb(red, green, blue): Rgb, alpha: u8) {
+        for y in top * CELL..(top + height) * CELL {
+            for x in left * CELL..(left + width) * CELL {
+                let pixel = ((y * SIZE + x) * 4) as usize;
+                self.rgba[pixel..pixel + 4].copy_from_slice(&[red, green, blue, alpha]);
+            }
+        }
+    }
+
     pub fn alpha(&self, x: u32, y: u32) -> u8 {
         self.rgba[((y * SIZE + x) * 4 + 3) as usize]
-    }
-}
-
-pub trait IconRenderer: Send {
-    /// Tray icon for the lowest battery level, None when no device reports one.
-    fn render(&self, level: Option<u8>, settings: &Settings) -> IconImage;
-}
-
-pub fn battery_glyph(level: Option<u8>) -> char {
-    let Some(level) = level else {
-        return UNKNOWN_GLYPH;
-    };
-    // level / 10 rounded half to even
-    let (tens, units) = (u32::from(level.min(100)) / 10, u32::from(level.min(100)) % 10);
-    let step = if units > 5 || (units == 5 && tens % 2 == 1) { tens + 1 } else { tens };
-    match step {
-        10 => BATTERY_10_GLYPH,
-        step => char::from_u32(0xE850 + step).unwrap_or(UNKNOWN_GLYPH),
     }
 }
 
@@ -106,98 +90,20 @@ pub fn icon_color(level: Option<u8>, settings: &Settings, dark_background: bool)
     }
 }
 
-type IsDarkBackground = Box<dyn Fn() -> bool + Send>;
-
-struct GlyphIconRenderer {
-    font: FontVec,
-    is_dark_background: IsDarkBackground,
-}
-
-impl IconRenderer for GlyphIconRenderer {
-    fn render(&self, level: Option<u8>, settings: &Settings) -> IconImage {
-        let color = icon_color(level, settings, (self.is_dark_background)());
-        if let Some(level) = level.filter(|_| settings.show_percentage) {
-            return number_icon(level, color);
-        }
-        let Rgb(red, green, blue) = color;
-        let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
-        #[allow(clippy::cast_precision_loss)]
-        let (size, scale) = (SIZE as f32, PxScale::from(SIZE as f32));
-        let font = self.font.as_scaled(scale);
-        let glyph_id = self.font.glyph_id(battery_glyph(level));
-        // Centered on the advance width and between ascent and descent, like Pillow's "mm" anchor
-        let x = (size - font.h_advance(glyph_id)) / 2.0;
-        let baseline = (size + font.ascent() + font.descent()) / 2.0;
-        if let Some(outline) = self.font.outline_glyph(glyph_id.with_scale_and_position(scale, point(x, baseline))) {
-            let bounds = outline.px_bounds();
-            outline.draw(|glyph_x, glyph_y, coverage| {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let (x, y) =
-                    ((bounds.min.x as i32 + glyph_x.cast_signed()), (bounds.min.y as i32 + glyph_y.cast_signed()));
-                if let (Ok(x @ 0..SIZE), Ok(y @ 0..SIZE)) = (u32::try_from(x), u32::try_from(y)) {
-                    let pixel = ((y * SIZE + x) * 4) as usize;
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let alpha = (coverage.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    rgba[pixel..pixel + 4].copy_from_slice(&[red, green, blue, alpha]);
-                }
-            });
-        }
-        IconImage { rgba }
-    }
-}
-
-/// Fallback for OSes without the icon font: a horizontal battery, filled up to the level.
-struct DrawnIconRenderer {
-    is_dark_background: IsDarkBackground,
-}
-
-impl IconRenderer for DrawnIconRenderer {
-    fn render(&self, level: Option<u8>, settings: &Settings) -> IconImage {
-        let color = icon_color(level, settings, (self.is_dark_background)());
-        if let Some(level) = level.filter(|_| settings.show_percentage) {
-            return number_icon(level, color);
-        }
-        let Rgb(red, green, blue) = color;
-        let mut pixmap = Pixmap::new(SIZE, SIZE).expect("non-zero icon size");
-        let mut paint = Paint::default();
-        paint.set_color(Color::from_rgba8(red, green, blue, 255));
-        let (left, top, right, bottom, stroke) = (4.0, 18.0, 54.0, 46.0, 4.0);
-
-        // Outline drawn inside the bounds, like Pillow
-        let half = stroke / 2.0;
-        if let Some(body) = rounded_rect(left + half, top + half, right - half, bottom - half, 6.0) {
-            let stroke = Stroke { width: stroke, ..Stroke::default() };
-            pixmap.stroke_path(&body, &paint, &stroke, Transform::identity(), None);
-        }
-        if let Some(terminal) = rounded_rect(right + 2.0, 26.0, right + 7.0, 38.0, 2.0) {
-            pixmap.fill_path(&terminal, &paint, FillRule::Winding, Transform::identity(), None);
-        }
-        if let Some(level) = level.filter(|level| *level > 0) {
-            let inner = right - left - 4.0 * stroke;
-            let fill_right = left + 2.0 * stroke + inner * f32::from(level.min(100)) / 100.0;
-            if let Some(fill) =
-                Rect::from_ltrb(left + 2.0 * stroke, top + 2.0 * stroke, fill_right, bottom - 2.0 * stroke)
-            {
-                pixmap.fill_rect(fill, &paint, Transform::identity(), None);
-            }
-        }
-        IconImage { rgba: pixmap.pixels().iter().flat_map(|pixel| straight_rgba(*pixel)).collect() }
-    }
-}
-
-/// The level as a number above a bar filled up to it, drawn on a 16 x 16 grid, the usual size of a tray icon.
-fn number_icon(level: u8, Rgb(red, green, blue): Rgb) -> IconImage {
-    let level = u32::from(level.min(100));
+/// Tray icon for the lowest battery level, None when no device reports one.
+pub fn tray_image(level: Option<u8>, settings: &Settings, dark_background: bool) -> IconImage {
     let mut image = IconImage { rgba: vec![0; (SIZE * SIZE * 4) as usize] };
-    let mut fill = |x: u32, y: u32, width: u32, height: u32, alpha: u8| {
-        for y in y * CELL..(y + height) * CELL {
-            for x in x * CELL..(x + width) * CELL {
-                let pixel = ((y * SIZE + x) * 4) as usize;
-                image.rgba[pixel..pixel + 4].copy_from_slice(&[red, green, blue, alpha]);
-            }
-        }
-    };
+    let color = icon_color(level, settings, dark_background);
+    match level {
+        Some(level) => draw_level(&mut image, level, color),
+        None => draw_empty_battery(&mut image, color),
+    }
+    image
+}
 
+/// The level as a number above a bar filled up to it.
+fn draw_level(image: &mut IconImage, level: u8, color: Rgb) {
+    let level = u32::from(level.min(100));
     // Left column of each digit
     let digits = match level {
         100 => vec![(0, 3), (0, 10)],
@@ -205,20 +111,26 @@ fn number_icon(level: u8, Rgb(red, green, blue): Rgb) -> IconImage {
         _ => vec![(level, 5)],
     };
     if level == 100 {
-        fill(0, DIGITS_TOP, 2, 10, 255); // a narrow 1, for the three digits to fit
+        image.fill([0, DIGITS_TOP, 2, 10], color, 255); // a narrow 1, for the three digits to fit
     }
     for (digit, left) in digits {
         for (y, row) in (DIGITS_TOP..).zip(DIGITS[digit as usize]) {
             for x in (0..DIGIT_WIDTH).filter(|x| row >> (DIGIT_WIDTH - 1 - x) & 1 == 1) {
-                fill(left + x, y, 1, 1, 255);
+                image.fill([left + x, y, 1, 1], color, 255);
             }
         }
     }
 
-    fill(0, BAR_TOP, GRID, BAR_HEIGHT, BAR_TRACK_ALPHA);
+    image.fill([0, BAR_TOP, GRID, BAR_HEIGHT], color, BAR_TRACK_ALPHA);
     // Rounded up, so that only an empty battery has an empty bar
-    fill(0, BAR_TOP, (level * GRID).div_ceil(100), BAR_HEIGHT, 255);
-    image
+    image.fill([0, BAR_TOP, (level * GRID).div_ceil(100), BAR_HEIGHT], color, 255);
+}
+
+fn draw_empty_battery(image: &mut IconImage, color: Rgb) {
+    // Top, bottom, left and right sides, without the corners to round them, then the terminal
+    for cells in [[1, 4, 12, 1], [1, 11, 12, 1], [0, 5, 1, 6], [13, 5, 1, 6], [14, 6, 2, 4]] {
+        image.fill(cells, color, 255);
+    }
 }
 
 /// The app icon as straight RGBA pixels, for windows.
@@ -233,61 +145,9 @@ fn straight_rgba(pixel: tiny_skia::PremultipliedColorU8) -> [u8; 4] {
     [color.red(), color.green(), color.blue(), color.alpha()]
 }
 
-fn rounded_rect(left: f32, top: f32, right: f32, bottom: f32, radius: f32) -> Option<tiny_skia::Path> {
-    let mut path = PathBuilder::new();
-    path.move_to(left + radius, top);
-    path.line_to(right - radius, top);
-    path.quad_to(right, top, right, top + radius);
-    path.line_to(right, bottom - radius);
-    path.quad_to(right, bottom, right - radius, bottom);
-    path.line_to(left + radius, bottom);
-    path.quad_to(left, bottom, left, bottom - radius);
-    path.line_to(left, top + radius);
-    path.quad_to(left, top, left + radius, top);
-    path.close();
-    path.finish()
-}
-
-/// The glyph renderer when the icon font is available, else the drawn one.
-pub fn icon_renderer(
-    font_path: Option<PathBuf>,
-    is_dark_background: impl Fn() -> bool + Send + 'static,
-) -> Box<dyn IconRenderer> {
-    let is_dark_background: IsDarkBackground = Box::new(is_dark_background);
-    let font = font_path.and_then(|path| match std::fs::read(&path).map(FontVec::try_from_vec) {
-        Ok(Ok(font)) => Some(font),
-        error => {
-            tracing::warn!("Could not load the icon font {}: {:?}", path.display(), error.err());
-            None
-        }
-    });
-    match font {
-        Some(font) => Box::new(GlyphIconRenderer { font, is_dark_background }),
-        None => Box::new(DrawnIconRenderer { is_dark_background }),
-    }
-}
-
-/// The icon for `level` with default settings, as a PNG file.
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn glyphs() {
-        for (level, code) in [
-            (0, 0xE850),
-            (4, 0xE850),
-            (5, 0xE850),
-            (6, 0xE851),
-            (42, 0xE854),
-            (90, 0xE859),
-            (95, 0xE83F),
-            (100, 0xE83F),
-        ] {
-            assert_eq!(battery_glyph(Some(level)), char::from_u32(code).unwrap(), "{level}");
-        }
-        assert_eq!(battery_glyph(None), UNKNOWN_GLYPH);
-    }
 
     #[test]
     fn colors() {
@@ -301,39 +161,23 @@ mod tests {
     }
 
     #[test]
-    fn drawn_icon_fills_up_to_the_level() {
-        let renderer = icon_renderer(None, || true);
-        let (empty, full) =
-            (renderer.render(Some(0), &Settings::default()), renderer.render(Some(100), &Settings::default()));
-
-        let center = SIZE / 2;
-        assert_eq!(empty.rgba.len(), (SIZE * SIZE * 4) as usize);
-        assert_eq!(empty.alpha(center, center), 0); // transparent inside an empty battery
-        assert_eq!(full.alpha(center, center), 255);
-    }
-
-    #[test]
-    fn number_icon_shows_the_level() {
-        let settings = Settings { show_percentage: true, ..Settings::default() };
-        let renderer = icon_renderer(None, || true);
-        // Alpha of the bar in each of its columns
-        let bar = |level| {
-            let icon = renderer.render(Some(level), &settings);
-            (0..GRID).filter(|x| icon.alpha(x * CELL, BAR_TOP * CELL) == 255).count()
-        };
+    fn level_is_shown_as_a_number_and_a_bar() {
+        let render = |level| tray_image(Some(level), &Settings::default(), true);
+        // Filled columns of the bar
+        let bar = |level| (0..GRID).filter(|x| render(level).alpha(x * CELL, BAR_TOP * CELL) == 255).count();
         assert_eq!([0, 1, 50, 99, 100].map(bar), [0, 1, 8, 16, 16]);
 
-        let icons: Vec<_> = (0..=100).map(|level| renderer.render(Some(level), &settings).rgba).collect();
+        let icons: Vec<_> = (0..=100).map(|level| render(level).rgba).collect();
         for (level, icon) in icons.iter().enumerate() {
             assert!(!icons[..level].contains(icon), "{level} looks like a lower level");
         }
     }
 
     #[test]
-    fn number_icon_needs_a_level() {
-        let settings = Settings { show_percentage: true, ..Settings::default() };
-        let renderer = icon_renderer(None, || true);
-        assert_eq!(renderer.render(None, &settings).rgba, renderer.render(None, &Settings::default()).rgba);
+    fn no_level_is_an_empty_battery() {
+        let icon = tray_image(None, &Settings::default(), true);
+        assert_eq!(icon.alpha(SIZE / 2, SIZE / 2), 0);
+        assert_eq!(icon.alpha(0, SIZE / 2), 255);
     }
 
     #[test]
